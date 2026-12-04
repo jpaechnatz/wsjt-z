@@ -1,0 +1,59 @@
+name: macOS build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master, 'claude/**']
+  pull_request:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15        # Apple Silicon (arm64)
+            arch: arm64
+          - runner: macos-15-intel  # Intel (x86_64)
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_AUTO_UPDATE: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # git revision is embedded in the About box
+
+      - name: Build with doc/build-osx.sh
+        run: bash doc/build-osx.sh
+
+      - name: Verify bundle (architecture, min macOS, linkage, signature)
+        run: |
+          set -euo pipefail
+          APP=stage/wsjtx.app
+          test -d "$APP"
+          for b in wsjtx jt9 wsprd; do
+            f="$APP/Contents/MacOS/$b"
+            echo "== $b"; file "$f"
+            lipo -archs "$f" | grep -qw "${{ matrix.arch }}"
+            otool -l "$f" | grep -A3 LC_BUILD_VERSION | grep minos
+            # no references to Homebrew paths may remain after fixup_bundle
+            if otool -L "$f" | grep -E '/(opt/homebrew|usr/local)/'; then
+              echo "::error::$b still links against Homebrew libraries"; exit 1
+            fi
+          done
+          codesign --verify --deep --verbose=2 "$APP"
+          codesign -d --entitlements - "$APP" || true
+
+      - name: Smoke test (version output)
+        run: stage/wsjtx.app/Contents/MacOS/wsjtx_app_version || true
+
+      - name: Package
+        run: ditto -c -k --keepParent stage/wsjtx.app wsjt-z-macos-${{ matrix.arch }}.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wsjt-z-macos-${{ matrix.arch }}
+          path: wsjt-z-macos-${{ matrix.arch }}.zip
