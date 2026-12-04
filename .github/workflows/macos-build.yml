@@ -14,10 +14,8 @@ jobs:
         include:
           - runner: macos-15        # Apple Silicon (arm64)
             arch: arm64
-          - runner: macos-15-intel  # Intel (x86_64)
-            arch: x86_64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
+    timeout-minutes: 45
     env:
       HOMEBREW_NO_INSTALL_CLEANUP: 1
       HOMEBREW_NO_AUTO_UPDATE: 1
